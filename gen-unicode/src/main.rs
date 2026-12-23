@@ -26,6 +26,7 @@ const UCD_PATH: &str = "/tmp/ucd-17.0.0";
 pub(crate) struct GenUnicode {
     pub(crate) scope: Scope,
     pub(crate) scope_tests: Scope,
+    pub(crate) strings_data: Vec<u8>,
     pub(crate) case_folds: Vec<CaseFold>,
     pub(crate) property_value_aliases: Vec<PropertyValueAlias>,
     pub(crate) scripts: Vec<Script>,
@@ -44,6 +45,7 @@ fn main() {
     let mut r#gen = GenUnicode {
         scope: Scope::new(),
         scope_tests: Scope::new(),
+        strings_data: Vec::new(),
         case_folds: parse(UCD_PATH).expect("could not parse CaseFolding.txt"),
         property_value_aliases: parse(UCD_PATH).expect("could not parse PropertyValueAliases.txt"),
         scripts: parse(UCD_PATH).expect("could not parse Scripts.txt"),
@@ -89,8 +91,14 @@ fn main() {
         )
         .expect("Failed to write to tests file");
 
-    r#gen.scope.import("crate::unicode", "FoldRange");
-    r#gen.scope.import("crate::codepointset", "Interval");
+    r#gen.scope.raw(
+        r#"use crate::codepointset::Interval;
+use crate::unicode::{FoldRange, decode_string_sets};
+#[cfg(not(feature = "std"))]
+use alloc::{borrow::Cow, boxed::Box, vec::Vec};
+#[cfg(feature = "std")]
+use std::{borrow::Cow, boxed::Box, vec::Vec};"#,
+    );
 
     r#gen.generate_binary_properties();
     r#gen.generate_case_folds();
@@ -99,6 +107,17 @@ fn main() {
     r#gen.generate_scripts();
     r#gen.generate_legacy_canonicalize();
     r#gen.generate_string_properties();
+
+    r#gen.scope.raw(
+        r#"#[inline]
+fn get_intervals(table: &'static [Interval]) -> Cow<'static, [Interval]> {
+    Cow::Borrowed(table)
+}
+
+fn get_string_sets(range: (u32, u32)) -> Vec<Box<[u32]>> {
+    decode_string_sets(&STRING_PROPERTIES_DATA[range.0 as usize..range.1 as usize])
+}"#,
+    );
 
     r#gen.scope_tests.import("common", "*");
     r#gen.scope_tests.raw("pub mod common;");
@@ -260,6 +279,14 @@ impl DeltaBlock {
     }
 }
 
+pub(crate) fn encode_varint(buf: &mut Vec<u8>, mut val: u32) {
+    while val >= 0x80 {
+        buf.push((val as u8 & 0x7f) | 0x80);
+        val >>= 7;
+    }
+    buf.push(val as u8);
+}
+
 /// Format code points
 pub(crate) fn format_interval_table(name: &str, codepoints: &[(u32, u32)]) -> String {
     // Verify ranges are sorted and non-overlapping
@@ -275,9 +302,8 @@ pub(crate) fn format_interval_table(name: &str, codepoints: &[(u32, u32)]) -> St
     }
 
     format!(
-        "const {}: [Interval; {}] = [{}];",
+        "const {}: &[Interval] = &[{}];",
         name,
-        codepoints.len(),
         codepoints
             .iter()
             .map(|(first, last)| format!("Interval::new({}, {}),", first, last))

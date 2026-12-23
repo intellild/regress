@@ -12,7 +12,7 @@ use crate::{
     unicode::{
         self, PropertyEscapeKind, unicode_property_from_str, unicode_property_name_from_str,
     },
-    unicodetables::{id_continue_ranges, id_start_ranges},
+    unicodetables::{id_continue_ranges, id_start_ranges, string_property_sets},
     util::to_char_sat,
 };
 use core::{fmt, iter::Peekable, mem};
@@ -1087,7 +1087,7 @@ where
                         let negate = ec == 'P' as u32;
                         match self.try_consume_unicode_property_escape()? {
                             PropertyEscapeKind::CharacterClass(s) => Ok(Some(ClassAtom::Range {
-                                iv: CodePointSet::from_sorted_disjoint_intervals(s.to_vec()),
+                                iv: CodePointSet::from_sorted_disjoint_intervals(s.into_owned()),
                                 negate,
                             })),
                             PropertyEscapeKind::StringSet(_) => error("Invalid property escape"),
@@ -1362,11 +1362,11 @@ where
                         match self.try_consume_unicode_property_escape()? {
                             PropertyEscapeKind::CharacterClass(intervals) => {
                                 Ok(CharacterClassEscape(CodePointSet::from_sorted_disjoint_intervals(
-                                    intervals.to_vec(),
+                                    intervals.into_owned(),
                                 )))
                             }
-                            PropertyEscapeKind::StringSet(strings) => {
-                                Ok(ClassStringDisjunction(ClassSetAlternativeStrings(strings.iter().map(|s| Box::from(*s)).collect()), true))
+                            PropertyEscapeKind::StringSet(prop) => {
+                                Ok(ClassStringDisjunction(ClassSetAlternativeStrings(string_property_sets(&prop)), true))
                             }
                         }
                     }
@@ -1376,7 +1376,7 @@ where
                         match self.try_consume_unicode_property_escape()? {
                             PropertyEscapeKind::CharacterClass(s) => {
                                 let mut cps = CodePointSet::from_sorted_disjoint_intervals(
-                                    s.to_vec(),
+                                    s.into_owned(),
                                 );
                                 if self.flags.icase {
                                     cps = unicode::add_icase_code_points(cps, self.flags.unicode_or_unicode_sets());
@@ -1725,7 +1725,7 @@ where
                 let property_escape = self.try_consume_unicode_property_escape()?;
                 match property_escape {
                     PropertyEscapeKind::CharacterClass(s) => {
-                        let mut cps = CodePointSet::from_sorted_disjoint_intervals(s.to_vec());
+                        let mut cps = CodePointSet::from_sorted_disjoint_intervals(s.into_owned());
                         if self.flags.icase {
                             // Per ES2024: apply SimpleCaseFolding to the property set first.
                             // For \P (inverted): complement before expansion so that case
@@ -1750,8 +1750,8 @@ where
                         }
                     }
                     PropertyEscapeKind::StringSet(_) if negate => error("Invalid character escape"),
-                    PropertyEscapeKind::StringSet(strings) => Ok(ir::Node::StringSet {
-                        alternatives: strings.iter().map(|s| Box::from(*s)).collect(),
+                    PropertyEscapeKind::StringSet(prop) => Ok(ir::Node::StringSet {
+                        alternatives: string_property_sets(&prop),
                         icase: self.flags.icase,
                     }),
                 }
@@ -1968,7 +1968,7 @@ where
                 }
             }
 
-            if interval_contains(id_start_ranges(), c.into()) || c == '$' || c == '_' {
+            if interval_contains(&id_start_ranges(), c.into()) || c == '$' || c == '_' {
                 group_name.push(c);
             } else {
                 self.input = orig_input;
@@ -1997,7 +1997,7 @@ where
                     break;
                 }
 
-                if interval_contains(id_continue_ranges(), c.into()) || c == '$' || c == '_' || c == '\u{200C}' /* <ZWNJ> */ || c == '\u{200D}'
+                if interval_contains(&id_continue_ranges(), c.into()) || c == '$' || c == '_' || c == '\u{200C}' /* <ZWNJ> */ || c == '\u{200D}'
                 /* <ZWJ> */
                 {
                     group_name.push(c);

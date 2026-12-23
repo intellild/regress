@@ -134,17 +134,17 @@ impl GenUnicode {
         as_ranges_fn_sc
             .vis("pub(crate)")
             .arg("value", "&UnicodePropertyValueScript")
-            .ret("&'static [Interval]")
+            .ret("Cow<'static, [Interval]>")
             .line("use UnicodePropertyValueScript::*;");
-        let mut as_ranges_fn_sc_match_block = Block::new("match value");
+        let mut as_ranges_fn_sc_match_block = Block::new("let table = match value");
 
         let mut as_ranges_fn_scx = Function::new("script_extensions_value_ranges");
         as_ranges_fn_scx
             .vis("pub(crate)")
             .arg("value", "&UnicodePropertyValueScript")
-            .ret("&'static [Interval]")
+            .ret("Cow<'static, [Interval]>")
             .line("use UnicodePropertyValueScript::*;");
-        let mut as_ranges_fn_scx_match_block = Block::new("match value");
+        let mut as_ranges_fn_scx_match_block = Block::new("let table = match value");
 
         let mut property_from_str_fn = Function::new("unicode_property_value_script_from_str");
         property_from_str_fn
@@ -174,13 +174,13 @@ impl GenUnicode {
             ));
 
             as_ranges_fn_sc_match_block.line(format!(
-                "{} => &{},",
+                "{} => {},",
                 script.enum_name, script.codepoints_sc_name
             ));
 
             if script.codepoints_scx.is_empty() {
                 as_ranges_fn_scx_match_block.line(format!(
-                    "{} => &{},",
+                    "{} => {},",
                     script.enum_name, script.codepoints_sc_name
                 ));
 
@@ -198,7 +198,7 @@ impl GenUnicode {
                 ));
 
                 as_ranges_fn_scx_match_block.line(format!(
-                    "{} => &{},",
+                    "{} => {},",
                     script.enum_name, script.codepoints_scx_name
                 ));
             } else {
@@ -213,7 +213,7 @@ impl GenUnicode {
                 ));
 
                 as_ranges_fn_scx_match_block.line(format!(
-                    "{} => &{},",
+                    "{} => {},",
                     script.enum_name, script.codepoints_scx_name
                 ));
             }
@@ -222,8 +222,12 @@ impl GenUnicode {
         property_from_str_fn_match_block.line("_ => None,");
         property_from_str_fn.push_block(property_from_str_fn_match_block);
 
+        as_ranges_fn_sc_match_block.after(";");
         as_ranges_fn_sc.push_block(as_ranges_fn_sc_match_block);
+        as_ranges_fn_sc.line("get_intervals(table)");
+        as_ranges_fn_scx_match_block.after(";");
         as_ranges_fn_scx.push_block(as_ranges_fn_scx_match_block);
+        as_ranges_fn_scx.line("get_intervals(table)");
 
         self.scope.push_enum(property_enum);
         self.scope.push_fn(property_from_str_fn);
